@@ -1,0 +1,22 @@
+{
+  "name": "nebrow",
+  "version": "0.2.0",
+  "description": "Путь в Интернет",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis",
+    "dist:linux": "electron-builder --linux AppImage deb"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.example.nebrow",
+    "productName": "NEbrow",
+    "files": ["main.js", "preload.js", "index.html", "renderer.js", "styles.css", "avatar.png", "icon.ico"],
+    "win": { "target": "nsis", "icon": "icon.ico" },
+    "linux": { "target": ["AppImage", "deb"], "category": "Network", "icon": "avatar.png" }
+  }
+}

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src * data:; style-src 'self'; script-src 'self'; frame-src *" />
+  <title>NEbrow</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="tabbar">
+    <div id="tabs"></div>
+    <button id="new-tab" title="Новая вкладка (Ctrl+T)">+</button>
+  </div>
+
+  <div id="toolbar">
+    <button id="back" title="Назад (Alt+←)">←</button>
+    <button id="forward" title="Вперёд (Alt+→)">→</button>
+    <button id="reload" title="Обновить (Ctrl+R)">⟳</button>
+    <div id="omnibox">
+      <input id="url" type="text" spellcheck="false" placeholder="Введите адрес или поисковый запрос" />
+      <button id="star" title="Добавить в закладки (Ctrl+D)">☆</button>
+    </div>
+    <button id="downloads-btn" title="Загрузки (Ctrl+J)">⬇</button>
+    <button id="menu-btn" title="Меню">⋮</button>
+  </div>
+
+  <div id="bmbar" hidden></div>
+
+  <div id="menu" class="panel menu" hidden>
+    <button data-action="bookmarks">Закладки</button>
+    <button data-action="history">История<kbd>Ctrl+H</kbd></button>
+    <button data-action="downloads">Загрузки<kbd>Ctrl+J</kbd></button>
+    <hr />
+    <button data-action="settings">Настройки<kbd>Ctrl+,</kbd></button>
+  </div>
+
+  <div id="downloads-panel" class="panel wide" hidden>
+    <div class="panel-head"><span>Загрузки</span></div>
+    <div id="downloads-list">
+      <div class="dl-empty">Пока ничего не скачано</div>
+    </div>
+  </div>
+
+  <div id="bookmarks-panel" class="panel wide" hidden>
+    <div class="panel-head"><span>Закладки</span></div>
+    <div id="bm-list" class="list"></div>
+  </div>
+
+  <div id="history-panel" class="panel wide" hidden>
+    <div class="panel-head"><span>История</span><button id="hist-clear" class="link">Очистить</button></div>
+    <div class="panel-search"><input id="hist-search" type="search" placeholder="Поиск по истории" /></div>
+    <div id="hist-list" class="list"></div>
+  </div>
+
+  <div id="views"></div>
+
+  <div id="settings" class="modal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="dialog-head">
+        <h2 id="settings-title">Настройки</h2>
+        <button id="settings-close" class="x" title="Закрыть (Esc)">×</button>
+      </div>
+
+      <div class="field">
+        <label for="set-engine">Поисковая система</label>
+        <select id="set-engine">
+          <option value="duckduckgo">DuckDuckGo</option>
+          <option value="google">Google</option>
+          <option value="yandex">Яндекс</option>
+          <option value="bing">Bing</option>
+          <option value="custom">Свой адрес поиска</option>
+        </select>
+      </div>
+
+      <div class="field" id="custom-row" hidden>
+        <label for="set-custom">Адрес поиска</label>
+        <input id="set-custom" type="text" spellcheck="false" placeholder="https://example.com/search?q=%s" />
+        <p class="hint">Вместо <code>%s</code> подставится ваш запрос.</p>
+        <p class="error" id="set-error" hidden></p>
+      </div>
+
+      <div class="field">
+        <label for="set-home">Домашняя страница</label>
+        <input id="set-home" type="text" spellcheck="false" placeholder="https://duckduckgo.com" />
+      </div>
+
+      <div class="field">
+        <label for="set-theme">Тема</label>
+        <select id="set-theme">
+          <option value="system">Как в системе</option>
+          <option value="light">Светлая</option>
+          <option value="dark">Тёмная</option>
+        </select>
+      </div>
+
+      <label class="check"><input type="checkbox" id="set-bmbar" /> Показывать панель закладок</label>
+
+      <div class="field">
+        <button id="set-clear-history" class="btn-danger">Очистить историю</button>
+      </div>
+
+      <p class="about">NEbrow 0.2.0</p>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
