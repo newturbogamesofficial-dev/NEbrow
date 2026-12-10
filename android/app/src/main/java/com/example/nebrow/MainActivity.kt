@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -37,6 +38,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
 
@@ -44,14 +47,35 @@ class MainActivity : Activity() {
         var title: String = "Новая вкладка"
     }
 
-    private val home = "https://duckduckgo.com"
-    private val search = "https://duckduckgo.com/?q="
     private val orange = Color.parseColor("#FF7F27")
-    private val ink = Color.parseColor("#202124")
+
+    // Цвета зависят от темы, см. applyTheme()
+    private var bg = Color.WHITE
+    private var ink = Color.parseColor("#202124")
+    private var fieldColor = Color.parseColor("#F1F3F4")
+    private var lineColor = Color.parseColor("#E3E4E6")
+
+    private val engines = linkedMapOf(
+        "duckduckgo" to Pair("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+        "google" to Pair("Google", "https://www.google.com/search?q=%s"),
+        "yandex" to Pair("Яндекс", "https://yandex.ru/search/?text=%s"),
+        "bing" to Pair("Bing", "https://www.bing.com/search?q=%s")
+    )
+    private val defaultHome = "https://duckduckgo.com"
+
+    private val prefs by lazy { getSharedPreferences("nebrow", Context.MODE_PRIVATE) }
+    private val home: String
+        get() = prefs.getString("home", defaultHome)?.takeIf { it.startsWith("http") } ?: defaultHome
 
     private val tabs = mutableListOf<Tab>()
     private var current = -1
 
+    private lateinit var root: LinearLayout
+    private lateinit var toolbar: LinearLayout
+    private lateinit var divider: View
+    private lateinit var urlBg: GradientDrawable
+    private lateinit var tabsBg: GradientDrawable
+    private val iconViews = mutableListOf<TextView>()
     private lateinit var content: FrameLayout
     private lateinit var urlField: EditText
     private lateinit var progress: ProgressBar
@@ -70,12 +94,9 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.WHITE
-        if (Build.VERSION.SDK_INT >= 23) {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        }
         CookieManager.getInstance().setAcceptCookie(true)
         buildUi()
+        applyTheme()
         addTab(intent?.dataString ?: home)
     }
 
@@ -94,17 +115,17 @@ class MainActivity : Activity() {
         tv.background = a.getDrawable(0)
         a.recycle()
         tv.setOnClickListener { onClick() }
+        iconViews.add(tv)
         return tv
     }
 
     private fun buildUi() {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
 
-        val root = LinearLayout(this)
+        root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(Color.WHITE)
 
-        val toolbar = LinearLayout(this)
+        toolbar = LinearLayout(this)
         toolbar.orientation = LinearLayout.HORIZONTAL
         toolbar.gravity = Gravity.CENTER_VERTICAL
         toolbar.setPadding(dp(4), dp(2), dp(4), dp(2))
@@ -133,9 +154,8 @@ class MainActivity : Activity() {
         urlField.imeOptions = EditorInfo.IME_ACTION_GO
         urlField.setSelectAllOnFocus(true)
         urlField.setPadding(dp(14), 0, dp(14), 0)
-        val urlBg = GradientDrawable()
+        urlBg = GradientDrawable()
         urlBg.cornerRadius = dp(20).toFloat()
-        urlBg.setColor(Color.parseColor("#F1F3F4"))
         urlField.background = urlBg
         urlField.layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
         urlField.setOnEditorActionListener { v, actionId, event ->
@@ -154,9 +174,7 @@ class MainActivity : Activity() {
         tabsBtn = TextView(this)
         tabsBtn.gravity = Gravity.CENTER
         tabsBtn.textSize = 13f
-        tabsBtn.setTextColor(ink)
-        val tabsBg = GradientDrawable()
-        tabsBg.setStroke(dp(2), ink)
+        tabsBg = GradientDrawable()
         tabsBg.cornerRadius = dp(6).toFloat()
         tabsBtn.background = tabsBg
         val tabsLp = LinearLayout.LayoutParams(dp(28), dp(28))
@@ -164,14 +182,14 @@ class MainActivity : Activity() {
         tabsBtn.layoutParams = tabsLp
         tabsBtn.setOnClickListener { showTabs() }
 
-        val newTabBtn = iconButton("+") { addTab(home) }
+        val menuBtn = iconButton("⋮") { showMenu() }
 
         toolbar.addView(backBtn)
         toolbar.addView(forwardBtn)
         toolbar.addView(reloadBtn)
         toolbar.addView(urlField)
         toolbar.addView(tabsBtn)
-        toolbar.addView(newTabBtn)
+        toolbar.addView(menuBtn)
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         progress.max = 100
@@ -179,8 +197,7 @@ class MainActivity : Activity() {
         progress.visibility = View.GONE
         progress.layoutParams = LinearLayout.LayoutParams(match, dp(3))
 
-        val divider = View(this)
-        divider.setBackgroundColor(Color.parseColor("#E3E4E6"))
+        divider = View(this)
         divider.layoutParams = LinearLayout.LayoutParams(match, dp(1))
 
         content = FrameLayout(this)
@@ -213,7 +230,7 @@ class MainActivity : Activity() {
             Regex("""^localhost(:\d+)?(/.*)?$""", RegexOption.IGNORE_CASE).matches(s) ||
                 Regex("""^(\d{1,3}\.){3}\d{1,3}(:\d+)?(/.*)?$""").matches(s) ||
                 Regex("""^[^\s/]+\.[^\s/]{2,}(:\d+)?(/.*)?$""").matches(s)
-        return if (looksLikeHost) "https://$s" else search + Uri.encode(s)
+        return if (looksLikeHost) "https://$s" else searchTemplate().replace("%s", Uri.encode(s))
     }
 
     private fun navigate(input: String) {
@@ -315,6 +332,7 @@ class MainActivity : Activity() {
         s.useWideViewPort = true
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        applyWebTheme(web)
 
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -346,6 +364,10 @@ class MainActivity : Activity() {
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (url != null) {
+                    val t = tabs.firstOrNull { it.web === view }?.title ?: ""
+                    addHistory(url, t)
+                }
                 if (isCurrent(view)) {
                     setUrlText(url ?: "")
                     updateNav()
@@ -363,6 +385,7 @@ class MainActivity : Activity() {
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 val tab = tabs.firstOrNull { it.web === view } ?: return
                 tab.title = if (title.isNullOrBlank()) "Без названия" else title
+                updateHistoryTitle(view?.url, tab.title)
             }
 
             override fun onCreateWindow(
@@ -454,6 +477,330 @@ class MainActivity : Activity() {
         } else {
             super.onActivityResult(requestCode, resultCode, data)
         }
+    }
+
+    // ---------- Тема ----------
+
+    private fun isDark(): Boolean = when (prefs.getString("theme", "system")) {
+        "dark" -> true
+        "light" -> false
+        else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyWebTheme(web: WebView) {
+        val dark = isDark()
+        web.setBackgroundColor(if (dark) Color.parseColor("#1B1C1F") else Color.WHITE)
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                web.settings.isAlgorithmicDarkeningAllowed = dark
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                web.settings.forceDark = if (dark) WebSettings.FORCE_DARK_ON else WebSettings.FORCE_DARK_OFF
+            }
+        } catch (e: Exception) {
+            // старый WebView без тёмного режима
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyTheme() {
+        val dark = isDark()
+        bg = if (dark) Color.parseColor("#2B2D31") else Color.WHITE
+        ink = if (dark) Color.parseColor("#E8EAED") else Color.parseColor("#202124")
+        fieldColor = if (dark) Color.parseColor("#1F2023") else Color.parseColor("#F1F3F4")
+        lineColor = if (dark) Color.parseColor("#3A3C40") else Color.parseColor("#E3E4E6")
+
+        root.setBackgroundColor(bg)
+        divider.setBackgroundColor(lineColor)
+        urlBg.setColor(fieldColor)
+        urlField.setTextColor(ink)
+        urlField.setHintTextColor(if (dark) Color.parseColor("#9AA0A6") else Color.parseColor("#80868B"))
+        tabsBg.setStroke(dp(2), ink)
+        tabsBtn.setTextColor(ink)
+        iconViews.forEach { it.setTextColor(ink) }
+
+        window.statusBarColor = bg
+        if (Build.VERSION.SDK_INT >= 23) {
+            val flags = window.decorView.systemUiVisibility
+            window.decorView.systemUiVisibility = if (dark) {
+                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            } else {
+                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            }
+        }
+        tabs.forEach { applyWebTheme(it.web) }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (prefs.getString("theme", "system") == "system") applyTheme()
+    }
+
+    private fun dialog(): AlertDialog.Builder = AlertDialog.Builder(
+        this,
+        if (isDark()) AlertDialog.THEME_DEVICE_DEFAULT_DARK else AlertDialog.THEME_DEVICE_DEFAULT_LIGHT
+    )
+
+    // ---------- Поисковая система ----------
+
+    private fun validTemplate(t: String): Boolean =
+        Regex("""^https?://\S+$""", RegexOption.IGNORE_CASE).matches(t) && t.contains("%s")
+
+    private fun searchTemplate(): String {
+        val id = prefs.getString("engine", "duckduckgo") ?: "duckduckgo"
+        if (id == "custom") {
+            val c = prefs.getString("custom", "") ?: ""
+            if (validTemplate(c)) return c
+        }
+        return (engines[id] ?: engines.getValue("duckduckgo")).second
+    }
+
+    private fun engineName(): String {
+        val id = prefs.getString("engine", "duckduckgo") ?: "duckduckgo"
+        return if (id == "custom") "Свой адрес" else (engines[id]?.first ?: "DuckDuckGo")
+    }
+
+    // ---------- Закладки и история ----------
+
+    private fun loadList(key: String): MutableList<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        try {
+            val a = JSONArray(prefs.getString(key, "[]"))
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(Pair(o.optString("u"), o.optString("t")))
+            }
+        } catch (e: Exception) {
+            // повреждённые данные — начинаем с пустого списка
+        }
+        return out
+    }
+
+    private fun saveList(key: String, list: List<Pair<String, String>>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("u", it.first).put("t", it.second)) }
+        prefs.edit().putString(key, a.toString()).apply()
+    }
+
+    private fun addHistory(url: String, title: String) {
+        if (!url.startsWith("http")) return
+        val list = loadList("history")
+        if (list.firstOrNull()?.first == url) return
+        list.add(0, Pair(url, title))
+        while (list.size > 500) list.removeAt(list.size - 1)
+        saveList("history", list)
+    }
+
+    private fun updateHistoryTitle(url: String?, title: String) {
+        if (url == null) return
+        val list = loadList("history")
+        if (list.firstOrNull()?.first == url && list[0].second != title) {
+            list[0] = Pair(url, title)
+            saveList("history", list)
+        }
+    }
+
+    private fun isBookmarked(url: String?): Boolean =
+        url != null && loadList("bookmarks").any { it.first == url }
+
+    private fun toggleBookmark() {
+        val tab = currentTab() ?: return
+        val url = tab.web.url
+        if (url == null || !url.startsWith("http")) {
+            toast("Эту страницу нельзя добавить")
+            return
+        }
+        val list = loadList("bookmarks")
+        if (list.any { it.first == url }) {
+            list.removeAll { it.first == url }
+            toast("Убрано из закладок")
+        } else {
+            list.add(Pair(url, tab.title))
+            toast("Добавлено в закладки")
+        }
+        saveList("bookmarks", list)
+    }
+
+    private fun labelOf(p: Pair<String, String>): String =
+        (if (p.second.isBlank()) p.first else p.second + "\n" + p.first)
+
+    private fun showBookmarks() {
+        val list = loadList("bookmarks")
+        if (list.isEmpty()) {
+            dialog().setTitle("Закладки").setMessage("Закладок пока нет. Откройте сайт и выберите ⋮ → «В закладки».")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val d = dialog().setTitle("Закладки")
+            .setItems(list.map { labelOf(it) }.toTypedArray()) { _, which -> openHere(list[which].first) }
+            .setNegativeButton("Закрыть", null)
+            .create()
+        d.show()
+        d.listView.setOnItemLongClickListener { _, _, pos, _ ->
+            d.dismiss()
+            dialog().setMessage("Удалить закладку?")
+                .setPositiveButton("Удалить") { _, _ ->
+                    list.removeAt(pos)
+                    saveList("bookmarks", list)
+                    showBookmarks()
+                }
+                .setNegativeButton("Отмена", null).show()
+            true
+        }
+    }
+
+    private fun showHistory() {
+        val list = loadList("history")
+        if (list.isEmpty()) {
+            dialog().setTitle("История").setMessage("История пуста")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val shown = list.take(200)
+        dialog().setTitle("История")
+            .setItems(shown.map { labelOf(it) }.toTypedArray()) { _, which -> openHere(shown[which].first) }
+            .setPositiveButton("Очистить") { _, _ -> confirmClearHistory() }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun confirmClearHistory() {
+        dialog().setMessage("Очистить всю историю?")
+            .setPositiveButton("Очистить") { _, _ ->
+                prefs.edit().remove("history").apply()
+                toast("История очищена")
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun openHere(url: String) {
+        val web = currentTab()?.web
+        if (web != null) web.loadUrl(url) else addTab(url)
+    }
+
+    // ---------- Меню и настройки ----------
+
+    private fun showMenu() {
+        val marked = isBookmarked(currentTab()?.web?.url)
+        val items = arrayOf(
+            "Новая вкладка",
+            if (marked) "★ Убрать из закладок" else "☆ В закладки",
+            "Закладки",
+            "История",
+            "Загрузки",
+            "Настройки"
+        )
+        dialog().setItems(items) { _, which ->
+            when (which) {
+                0 -> addTab(home)
+                1 -> toggleBookmark()
+                2 -> showBookmarks()
+                3 -> showHistory()
+                4 -> try {
+                    startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                } catch (e: Exception) {
+                    toast("Не удалось открыть загрузки")
+                }
+                5 -> showSettings()
+            }
+        }.show()
+    }
+
+    private fun themeName(): String = when (prefs.getString("theme", "system")) {
+        "dark" -> "Тёмная"
+        "light" -> "Светлая"
+        else -> "Как в системе"
+    }
+
+    private fun showSettings() {
+        val items = arrayOf(
+            "Поиск: " + engineName(),
+            "Тема: " + themeName(),
+            "Домашняя страница: " + home,
+            "Очистить историю"
+        )
+        dialog().setTitle("Настройки · NEbrow 0.2.0").setItems(items) { _, which ->
+            when (which) {
+                0 -> pickEngine()
+                1 -> pickTheme()
+                2 -> editHome()
+                3 -> confirmClearHistory()
+            }
+        }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun pickEngine() {
+        val ids = engines.keys.toList() + "custom"
+        val names = engines.values.map { it.first } + "Свой адрес поиска"
+        val cur = ids.indexOf(prefs.getString("engine", "duckduckgo")).coerceAtLeast(0)
+        dialog().setTitle("Поисковая система")
+            .setSingleChoiceItems(names.toTypedArray(), cur) { d, which ->
+                d.dismiss()
+                if (ids[which] == "custom") {
+                    editCustomEngine()
+                } else {
+                    prefs.edit().putString("engine", ids[which]).apply()
+                    showSettings()
+                }
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun editCustomEngine() {
+        val input = EditText(this)
+        input.setSingleLine(true)
+        input.hint = "https://example.com/search?q=%s"
+        input.setText(prefs.getString("custom", "") ?: "")
+        val box = FrameLayout(this)
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(input)
+        dialog().setTitle("Адрес поиска")
+            .setMessage("Вместо %s подставится запрос.")
+            .setView(box)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val v = input.text.toString().trim()
+                if (validTemplate(v)) {
+                    prefs.edit().putString("custom", v).putString("engine", "custom").apply()
+                } else {
+                    toast("Нужен адрес вида https://… с %s")
+                }
+                showSettings()
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun pickTheme() {
+        val ids = listOf("system", "light", "dark")
+        val names = arrayOf("Как в системе", "Светлая", "Тёмная")
+        val cur = ids.indexOf(prefs.getString("theme", "system")).coerceAtLeast(0)
+        dialog().setTitle("Тема")
+            .setSingleChoiceItems(names, cur) { d, which ->
+                d.dismiss()
+                prefs.edit().putString("theme", ids[which]).apply()
+                applyTheme()
+                showSettings()
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun editHome() {
+        val input = EditText(this)
+        input.setSingleLine(true)
+        input.hint = defaultHome
+        input.setText(home)
+        val box = FrameLayout(this)
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(input)
+        dialog().setTitle("Домашняя страница")
+            .setView(box)
+            .setPositiveButton("Сохранить") { _, _ ->
+                var v = input.text.toString().trim()
+                if (v.isNotEmpty() && !v.startsWith("http")) v = "https://$v"
+                prefs.edit().putString("home", if (v.isEmpty()) defaultHome else v).apply()
+                showSettings()
+            }
+            .setNegativeButton("Отмена", null).show()
     }
 
     // ---------- Жизненный цикл ----------
